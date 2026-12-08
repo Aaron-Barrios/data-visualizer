@@ -1,0 +1,25 @@
+# record.yml — what the recorder stores (python recorder/record.py). See FORMAT.md.
+data_root: /data/RIS/cyuran/Active/giantflares/Nicholas/Aperture4/data
+
+runs: [baseline-18, baseline-19, no-pair-1, pairs-1]
+
+# raw datasets from fld.*.h5, by name (record.py --list-fields <run> shows them)
+fields: [B1, B2, B3]
+
+# recipes from recorder/quantities.py (record.py --list-recipes). Readable names, sections and the
+# y-axis kind are set in the recipes.
+quantities: [Psi, Bphi_over_B, Epar_over_B, number_density, line_current, twist_angle, drive_twist, line_voltage, Bphi_surface, twist_energy,
+             epar_along, phi_along, jpar_over_B_along, I_along, B_along,
+             twist_energy_lines, twist_energy_rate, ohmic_power, untwist_time,
+             twist_rate, twist_rate_voltage, twist_rate_drive, untwist_time_line, untwist_time_line_voltage]
+
+# optional step selection "start:stop:every" (default: all outputs)
+# steps: "0:201:2"
+
+# expressions the viewer offers by default (computed live in the browser, no storage). A stored quantity of the
+# same name wins: Bphi_over_B is also recorded (2026-10-05: one download per frame instead of B1+B2+B3); the
+# expression stays as the fallback for runs recorded without it.
+expressions:
+  Bphi_over_B: {expr: "B3 / sqrt(B1^2 + B2^2 + B3^2)", label: "B_φ/B", section: maps, kind: "B_φ/B"}
+  Bphi_r32:    {expr: "B3 * r^1.5", label: "B_φ r^3/2", section: maps}
+  I_local:     {expr: "r * sin(theta) * B3", label: "r sinθ B_φ (local)", section: maps}

@@ -1,0 +1,14 @@
+# A-Visualizer: per-machine data, logs and caches (never in the repo)
+visualizer/data/
+visualizer/views/
+visualizer/datamgr_jobs/
+visualizer/versions/
+visualizer/.serve_token
+*.log
+*.log.tmp
+.auto_update.lock
+__pycache__/
+*.pyc
+visualizer/movies/
+# this machine's paths to the ray-tracing project (README: "Paths")
+gr/local.env

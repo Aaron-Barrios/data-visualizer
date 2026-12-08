@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GR RT Viewer</title>
+<!-- rt.html: the GR ray-traced images (Aaron 2026-11-05: "a browser renderer to show the RT images but with the
+     choice of controlling when you're seeing them, at what R_high, pair plasma or relabeled, frequency, and what
+     inclination", plus the planned add-ons: brightness temperature scales, light curve, side-by-side compare,
+     20 uas blur, the time-averaged image, hover readout, the dump-1450 inclination snapshots).  Reads the
+     apt-vis/1 store written by ../../gr/export_rt.py through data.js; draws with render.js.
+     Later on 2026-11-05 (Aaron, as the general visualizer): zoom / pan, symlog, the "visible area" range,
+     click-to-set, the Tools box (contours, reference lines, 1D cuts), undo / redo, saved views, precache. -->
+<style>
+  :root { --bg: #f6f6f4; --panel: #fff; --fg: #1d1f23; --dim: #6b7078; --line: #d6d7da; --accent: #2a78d6; --warn: #a15c07; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #121417; --panel: #1b1e23; --fg: #e3e5e9; --dim: #9ea3aa; --line: #343840; --accent: #6aa8ff; --warn: #f0b060; } }
+  :root[data-theme="dark"] { --bg: #121417; --panel: #1b1e23; --fg: #e3e5e9; --dim: #9ea3aa; --line: #343840; --accent: #6aa8ff; --warn: #f0b060; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+  header { display: flex; align-items: baseline; gap: 14px; padding: 10px 16px 6px; flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; }
+  header .sub { color: var(--dim); }
+  header a { color: var(--accent); }
+  main { display: grid; grid-template-columns: 270px 1fr; gap: 12px; padding: 0 16px 16px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .side { display: flex; flex-direction: column; gap: 10px; align-self: start; }
+  .side h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); margin: 0 0 6px; }
+  .row { display: flex; align-items: center; gap: 6px; margin: 5px 0; flex-wrap: wrap; }
+  .row > label:first-child { width: 78px; color: var(--dim); }
+  select, input[type=number], button { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; }
+  button { cursor: pointer; }
+  button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  input[type=number] { width: 76px; }
+  .seg { display: inline-flex; }
+  .seg button { border-radius: 0; margin-left: -1px; }
+  .seg button:first-child { border-radius: 5px 0 0 5px; margin-left: 0; }
+  .seg button:last-child { border-radius: 0 5px 5px 0; }
+  .panels { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  .pane { flex: 1 1 420px; min-width: 300px; }
+  .pane.sized { flex: 0 0 auto; min-width: 0; max-width: 100%; }
+  .pane .sel { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; align-items: center; }
+  .pane .sel .tag { font-weight: 600; color: var(--accent); }
+  canvas { display: block; width: 100%; }
+  .cwrap { position: relative; overflow-x: auto; width: fit-content; max-width: 100%; margin: 0 auto; }
+  .cwrap .grip { position: absolute; right: 2px; bottom: 2px; width: 14px; height: 14px; cursor: nwse-resize; z-index: 2;
+    background: linear-gradient(135deg, transparent 50%, var(--dim) 50%, var(--dim) 58%, transparent 58%, transparent 70%, var(--dim) 70%, var(--dim) 78%, transparent 78%); opacity: 0.7; }
+  .cwrap .grip:hover { opacity: 1; }
+  #lcBox .grip { position: absolute; right: 4px; bottom: 4px; width: 14px; height: 14px; cursor: nwse-resize; z-index: 2;
+    background: linear-gradient(135deg, transparent 50%, var(--dim) 50%, var(--dim) 58%, transparent 58%, transparent 70%, var(--dim) 70%, var(--dim) 78%, transparent 78%); opacity: 0.7; }
+  #lcBox .grip:hover { opacity: 1; }
+  #lc { margin: 0 auto; }
+  .cwrap canvas.fade { position: absolute; left: 0; top: 0; pointer-events: none; }
+  .readout { font: 12px ui-monospace, monospace; color: var(--dim); min-height: 1.4em; margin-top: 4px; }
+  .note { color: var(--warn); font-size: 12px; min-height: 1.2em; }
+  .transport { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .transport input[type=range] { flex: 1 1 260px; }
+  .tlab { font: 12px ui-monospace, monospace; min-width: 230px; }
+  .lc { margin-top: 12px; }
+  .hint { color: var(--dim); font-size: 12px; line-height: 1.45; }
+  .trow { display: flex; align-items: center; gap: 4px; margin: 4px 0; flex-wrap: wrap; }
+  .trow input[type=text] { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 3px 5px; width: 104px; }
+  .trow input[type=color] { width: 26px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; }
+  .trow input[type=number] { width: 44px; }
+  .trow button { padding: 1px 6px; }
+  #views input[type=text] { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 3px 5px; }
+  .tile { position: relative; }
+  .tilex { display: inline-flex; gap: 3px; margin-right: 4px; }
+  .tilex button { font-size: 11px; padding: 1px 6px; opacity: .8; }
+  .tilex button:hover { opacity: 1; }
+  .tilex.tr { position: absolute; top: 8px; right: 12px; z-index: 2; }
+  kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>GR RT Viewer</h1>
+  <span class="sub">ray-traced images, a = 0.998, ±30 r<sub>g</sub>, 512², d = 4</span>
+  <span class="sub" id="status">loading…</span>
+  <a href="fluid.html">fluid split</a> <a href="index.html">general visualizer</a>
+  <span id="theme" title="theme"></span>
+</header>
+<main>
+  <aside class="side">
+    <div class="box">
+      <h2>Image</h2>
+      <div class="row"><label>show</label><span class="seg" id="view"><button data-v="frame">frame</button><button data-v="mean">time average</button></span></div>
+      <div class="row"><label>axes</label><span class="seg" id="units"><button data-v="rg">r<sub>g</sub></button><button data-v="uas">µas</button></span></div>
+      <div class="row"><label>beam</label><label><input type="checkbox" id="blur"> 20 µas blur</label></div>
+      <div class="row"><label></label><label title="Sgr A*'s interstellar scattering: ehtim's ensemble-average kernel (23.4 × 11.9 µas at PA 81.9° at 230 GHz; 10.4 × 5.3 µas at 345 GHz), the image at position angle 0 (north up, east left); not at 86 GHz or MHz"><input type="checkbox" id="scatter"> Sgr A* scattering</label>
+        <label title="ehtim's own blur: Image.blur_circ(20 µas), i.e. scipy's gaussian_filter (cut at 4σ, edges mirrored); the same as the 20 µas blur above except near the image edges, which that one wraps round (an FFT). Turns the 20 µas blur off."><input type="checkbox" id="eblur"> ehtim blur</label></div>
+      <div class="row"><label>dpi</label><select id="dpi" title="canvas pixels per inch (pixels = inches × dpi)"><option value="0">screen</option><option value="72">72</option><option value="100">100</option><option value="150">150</option><option value="200">200</option><option value="300">300</option><option value="600">600</option><option value="manual">manual…</option></select><input type="number" id="dpiNum" min="10" max="1200" step="any" style="width:64px;display:none" title="dpi"></div>
+      <div class="row"><label></label><span class="hint" id="resinfo"></span></div>
+      <div class="row"><label>text</label><select id="textMode"><option value="movie">as movie</option><option value="fixed">fixed</option></select> ×<input type="number" id="textMult" min="0.3" max="5" step="0.1" style="width:50px"></div>
+      <div class="row"><label>size</label><input type="number" id="sizeIn" min="1" max="40" step="0.5" placeholder="fit" style="width:64px"> <span class="hint">in, each image's side; blank: fit the pane; a set size shrinks the pane to the image (or drag the image's corner; double-click it to fit)</span></div>
+      <div class="row"><label>light curve</label><label><input type="checkbox" id="lcShow"> show</label>
+        <input type="number" id="lcH" min="80" max="1200" step="10" style="width:56px"> <span class="hint">px tall</span>
+        <input type="number" id="lcW" min="240" max="4000" step="10" placeholder="fit" style="width:56px"> <span class="hint">px wide (blank: fit; or drag its corner, double-click it to fit)</span></div>
+      <div class="row"><label>pixels</label><label><input type="checkbox" id="smoothImg"> smooth</label> <span class="hint">off: each of the 512² pixels a sharp block</span></div>
+      <div class="row"><label>fade into</label><label><input type="checkbox" id="fade"> on</label>
+        <input type="number" id="fadeS" min="0.1" max="3" step="0.1" style="width:60px"> <span class="hint">s</span></div>
+      <div class="row"><label>compare</label><label><input type="checkbox" id="compare"> second image</label></div>
+      <div class="row"><label>zoom</label><button id="resetZoom" title="back to the whole ±30 r_g image (or double-click the image)">reset zoom</button>
+        <button id="undo" title="undo (Ctrl+Z)">↶</button><button id="redo" title="redo (Ctrl+Y)">↷</button></div>
+    </div>
+    <div class="box">
+      <h2>Color</h2>
+      <div class="row"><label>scale</label><span class="seg" id="scale"><button data-v="linear">linear</button><button data-v="log">log</button><button data-v="symlog">symlog</button></span></div>
+      <div class="row"><label>range</label><select id="range">
+        <option value="run">fixed over the run</option><option value="frame">each frame</option><option value="visible">visible area</option><option value="manual">manual</option></select></div>
+      <div class="row" id="manualRow"><label>T<sub>b</sub> max</label><input type="number" id="vmax" step="any"> <span class="hint">K</span></div>
+      <div class="row" id="decRow"><label>decades</label><input type="number" id="decades" min="0.5" max="8" step="0.5"></div>
+      <div class="row" id="linRow"><label>linthresh</label><input type="number" id="linthresh" step="any" min="0" placeholder="auto"> <span class="hint">K; blank: 1/100 of the max</span></div>
+      <div class="row"><label>colormap</label><select id="cmap"></select></div>
+      <div class="row"><label>link</label><label><input type="checkbox" id="link"> same range for both</label></div>
+    </div>
+    <div class="box">
+      <h2>Tools</h2>
+      <div class="hint">contours of T<sub>b</sub>: levels in K (1e9, 5e9) or % of the frame's max (50%, 90%)</div>
+      <div id="contourRows"></div>
+      <div class="row"><button id="addContour">+ contour</button></div>
+      <div class="hint">reference lines, in r<sub>g</sub>: circles of radius r about 0, lines at α or β</div>
+      <div id="refRows"></div>
+      <div class="row"><button id="addRef">+ reference</button></div>
+      <div class="row"><label>cut</label><select id="cutDir"><option value="off">off</option><option value="alpha">along α at β =</option><option value="beta">along β at α =</option></select>
+        <input type="number" id="cutAt" step="any" style="width:60px"> <span class="hint">r<sub>g</sub></span></div>
+      <div class="hint">Shift-click an image to put the cut there.</div>
+    </div>
+    <div class="box">
+      <h2>Views</h2>
+      <div id="views"></div>
+    </div>
+    <div class="box">
+      <h2>Export</h2>
+      <div class="row"><button id="png">PNG</button><button id="movie">MP4 of the run</button></div>
+      <div class="row"><label><input type="checkbox" id="exportLight"> exports light</label> <span class="hint">off (default): as shown, so ● saves dark images</span></div>
+      <div class="note" id="exportNote"></div>
+    </div>
+    <div class="box hint">
+      <kbd>space</kbd> play · <kbd>←</kbd>/<kbd>→</kbd> step · click the light curve to jump.
+      On an image: wheel zooms, drag pans, double-click resets; click the color bar, an axis' numbers, the title or a
+      label to set it; <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> undo / redo.
+      Fixed range = the median of the run's per-frame maxima (the bright early frames saturate). Time average: 250 ≤ t &lt; 2620 r<sub>g</sub>/c.
+      Changing an option keeps the time you chose (the nearest frame of the new run); "fade into" cross-fades to it. Axes in µas: 1 r<sub>g</sub> = 5.01 µas (Sgr A*, D = 8.178 kpc). Inclinations marked "1450" exist only as dump-1450 snapshots. The view is kept in the URL.
+    </div>
+  </aside>
+  <section>
+    <div class="panels" id="panels"></div>
+    <div class="box transport">
+      <button id="first" title="first">|◀</button><button id="prev" title="previous">◀</button>
+      <button id="play" title="play / pause">▶</button><button id="next" title="next">▶|</button>
+      <input type="range" id="slider" min="0" max="0" value="0">
+      <span class="tlab" id="tlab"></span>
+      <label>fps <input type="number" id="fps" min="1" max="60" value="8" style="width:52px"></label>
+      <label><input type="checkbox" id="loop" checked> loop</label>
+      <button id="precache" title="download every frame of the shown runs into the cache (click again to stop)">precache</button>
+      <span class="hint" id="pcNote"></span>
+      <label title="the frame cache's size in this tab">cache MB <input type="number" id="cacheMB" min="100" max="16000" step="100" style="width:70px"></label>
+    </div>
+    <div class="box lc tile" id="cutBox" style="display:none"><span class="tilex tr"><button id="cutPng" title="save the cut as PNG">PNG</button><button id="cutMp4" title="the cut as an MP4 of the run">MP4</button></span><canvas id="cut" height="220"></canvas></div>
+    <div class="box lc tile" id="lcBox" style="position:relative"><div id="lcGrip" class="grip" title="drag to resize the light curve; double-click: fit the column, 190 px tall"></div><span class="tilex tr"><button id="lcPng" title="save the light curve as PNG">PNG</button><button id="lcMp4" title="the light curve, cursor moving, as an MP4">MP4</button></span><canvas id="lc" height="190"></canvas></div>
+  </section>
+</main>
+<script type="module" src="js/rt.js"></script>
+</body>
+</html>

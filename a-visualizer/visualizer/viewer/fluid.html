@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GR Fluid Split</title>
+<!-- fluid.html: the split fluid movies of the ray-tracing project (pipeline/evolution_movie.py, render_split), redrawn in
+     the browser so their look can be tuned (Aaron 2026-11-05: "tweaking stuff about split_rho_beta_d8 ... circular
+     or rectangular bounds (and the limits for each), scale levels, what variable you plot next to each other").
+     Reads data/fluid_d<d>/ written by ../../gr/export_fluid.py; draws with render.js. -->
+<style>
+  :root { --bg: #f6f6f4; --panel: #fff; --fg: #1d1f23; --dim: #6b7078; --line: #d6d7da; --accent: #2a78d6; --warn: #a15c07; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #121417; --panel: #1b1e23; --fg: #e3e5e9; --dim: #9ea3aa; --line: #343840; --accent: #6aa8ff; --warn: #f0b060; } }
+  :root[data-theme="dark"] { --bg: #121417; --panel: #1b1e23; --fg: #e3e5e9; --dim: #9ea3aa; --line: #343840; --accent: #6aa8ff; --warn: #f0b060; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+  header { display: flex; align-items: baseline; gap: 14px; padding: 10px 16px 6px; flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; }
+  header .sub { color: var(--dim); }
+  header a { color: var(--accent); }
+  main { display: grid; grid-template-columns: 300px 1fr; gap: 12px; padding: 0 16px 16px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .side { display: flex; flex-direction: column; gap: 10px; align-self: start; }
+  .side h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); margin: 0 0 6px; }
+  .side h3 { font-size: 12px; margin: 8px 0 2px; color: var(--fg); }
+  .row { display: flex; align-items: center; gap: 6px; margin: 5px 0; flex-wrap: wrap; }
+  .row > label:first-child { width: 70px; color: var(--dim); }
+  select, input[type=number], button { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; }
+  button { cursor: pointer; }
+  button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  input[type=number] { width: 78px; }
+  .seg { display: inline-flex; }
+  .seg button { border-radius: 0; margin-left: -1px; }
+  .seg button:first-child { border-radius: 5px 0 0 5px; margin-left: 0; }
+  .seg button:last-child { border-radius: 0 5px 5px 0; }
+  canvas { display: block; width: 100%; }
+  #cv { cursor: crosshair; user-select: none; }
+  .readout { font: 12px ui-monospace, monospace; color: var(--dim); min-height: 1.4em; margin-top: 4px; }
+  .note { color: var(--warn); font-size: 12px; min-height: 1.2em; }
+  .transport { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .transport input[type=range] { flex: 1 1 260px; }
+  .tlab { font: 12px ui-monospace, monospace; min-width: 180px; }
+  .hint { color: var(--dim); font-size: 12px; line-height: 1.45; }
+  .tilex { display: flex; gap: 3px; margin-bottom: 2px; }
+  .tilex button { font-size: 11px; padding: 1px 6px; opacity: .8; }
+  .tilex button:hover { opacity: 1; }
+  kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>GR Fluid Split</h1>
+  <span class="sub" id="sub">the split movies of evolution_movie.py, redrawn live</span>
+  <span class="sub" id="status">loading…</span>
+  <a href="rt.html">RT images</a> <a href="index.html">general visualizer</a>
+  <span id="theme" title="theme"></span>
+  <span class="seg"><button id="undo" title="undo (Ctrl+Z)">↶</button><button id="redo" title="redo (Ctrl+Y)">↷</button></span>
+</header>
+<main>
+  <aside class="side">
+    <div class="box">
+      <h2>Fields</h2>
+      <div class="row"><label>d</label><select id="dsel" title="coarse-graining d of the fluid files"></select> <span class="hint" id="dinfo"></span></div>
+      <div class="row"><label>display</label><label><input type="checkbox" id="smooth"> smooth</label> <span class="hint">interpolated between cell centers, not flat cells; no extra resolution</span></div>
+      <div class="row"><label>dpi</label><select id="dpi" title="canvas pixels per inch (pixels = inches × dpi)"><option value="0">screen</option><option value="72">72</option><option value="100">100</option><option value="150">150</option><option value="200">200</option><option value="300">300</option><option value="600">600</option><option value="manual">manual…</option></select><input type="number" id="dpiNum" min="10" max="1200" step="any" style="width:64px;display:none" title="dpi"> <span class="hint" id="resinfo"></span></div>
+      <div class="row"><label>text</label><select id="textMode"><option value="movie">as movie</option><option value="fixed">fixed</option></select> ×<input type="number" id="textMult" min="0.3" max="5" step="0.1" style="width:50px"></div>
+      <div class="row"><label>size</label><input type="number" id="widthIn" min="2" max="60" step="0.5" placeholder="fit" style="width:64px"> <span class="hint">in, figure width; blank: fit (the movie: 10 in at 150 dpi)</span></div>
+      <div id="sides"></div>
+      <div class="row"><button id="swap">swap sides</button></div>
+      <div id="nrBox">
+        <h3>N Θ<sub>e</sub>/R(β<sub>p</sub>)</h3>
+        <div class="row"><label>R<sub>low</sub></label><input type="number" id="rlow" step="any" min="0"></div>
+        <div class="row"><label>R<sub>high</sub></label><input type="number" id="rhigh" step="any" min="0"></div>
+        <div class="row"><label>σ cut</label><input type="number" id="scut" step="any" min="0"> <span class="hint">blank: none</span></div>
+      </div>
+    </div>
+    <div class="box">
+      <h2>Bounds</h2>
+      <div class="row"><label>shape</label><span class="seg" id="shape"><button data-v="circle">circle</button><button data-v="rect">rectangle</button></span></div>
+      <div id="circRow">
+        <div class="row"><label>r max</label><input type="number" id="rmax" step="any" min="1"> <span class="hint">r<sub>g</sub></span></div>
+        <div class="row"><label>grid</label><label><input type="checkbox" id="polar"> rings and spokes</label></div>
+      </div>
+      <div id="rectRow">
+        <div class="row"><label>x</label><input type="number" id="x0" step="any"> to <input type="number" id="x1" step="any"></div>
+        <div class="row"><label>z</label><input type="number" id="z0" step="any"> to <input type="number" id="z1" step="any"></div>
+        <div class="row"><span class="hint">x = ±R [r<sub>g</sub>]: x &lt; 0 shows the left field, x &gt; 0 the right one</span></div>
+      </div>
+      <div class="row"><label>seam</label><label><input type="checkbox" id="seam"> line on the axis</label></div>
+      <div class="row"><button id="resetBounds">reset bounds</button><button id="resetZoom">reset zoom</button></div>
+      <div class="row"><span class="hint">On the plot: wheel zooms about the cursor, drag pans, double-click resets the zoom.</span></div>
+    </div>
+    <div class="box">
+      <h2>Field lines</h2>
+      <div class="row"><label>on</label><span class="seg" id="lines"><button data-v="none">none</button><button data-v="left">left</button><button data-v="right">right</button><button data-v="both">both</button></span></div>
+      <div class="row"><label>levels</label><select id="lineMode"><option value="even">evenly spaced (movie)</option><option value="equator">through the equator at r =</option><option value="horizon">through the horizon at θ =</option></select></div>
+      <div class="row" id="nlinesRow"><label>number</label><input type="number" id="nlines" min="2" max="200" step="1"></div>
+      <div class="row" id="footRow"><label>footpoints</label><input type="text" id="foot" style="width:150px"> <span class="hint" id="footUnit"></span></div>
+      <div class="row"><label>width</label><input type="number" id="lw" min="0.2" max="4" step="0.1"> <label>opacity</label><input type="number" id="lalpha" min="0.05" max="1" step="0.05" style="width:60px"></div>
+    </div>
+    <div class="box">
+      <h2>Tools</h2>
+      <h3>Contours</h3>
+      <div id="contourList"></div>
+      <div class="row"><button id="addContour">+ contour</button> <span class="hint">of any field, at listed levels</span></div>
+      <h3>Reference lines</h3>
+      <div class="row"><label>circles r</label><input type="text" id="refCircles" style="width:140px" placeholder="e.g. 6, 20"></div>
+      <div class="row"><label>rays θ°</label><input type="text" id="refRays" style="width:140px" placeholder="e.g. 30, 60"></div>
+      <div class="row"><label>x =</label><input type="text" id="refXs" style="width:140px"></div>
+      <div class="row"><label>z =</label><input type="text" id="refZs" style="width:140px"></div>
+      <div class="row"><label>style</label><input type="color" id="refColor"> <select id="refDash"><option value="solid">solid</option><option value="dashed">dashed</option><option value="dotted">dotted</option></select></div>
+      <h3>1D cut</h3>
+      <div class="row"><label>along</label><select id="cutMode"><option value="off">off</option><option value="r">r, at θ° =</option><option value="theta">θ, at r =</option></select><input type="number" id="cutAt" step="any" style="width:70px"></div>
+      <div class="row"><span class="hint">Shift-click the map to put the cut there.</span></div>
+    </div>
+    <div class="box">
+      <h2>Views</h2>
+      <div id="views"></div>
+    </div>
+    <div class="box">
+      <h2>Export</h2>
+      <div class="row"><button id="png">PNG</button><button id="movie">MP4 of the run</button></div>
+      <div class="row"><label><input type="checkbox" id="exportLight"> exports light</label> <span class="hint">off (default): as shown, so ● saves dark images</span></div>
+      <div class="note" id="exportNote"></div>
+    </div>
+    <div class="box hint">
+      <kbd>space</kbd> play · <kbd>←</kbd>/<kbd>→</kbd> step. Fields are the movie's own (evolution_movie.derived_fields at this d); blank cells are invalid fluid or, on a log scale, ≤ 0. Default limits are the movie's. "auto" restores them; "frame" sets them from the shown frame's 10–90th percentiles. The view is kept in the URL.
+    </div>
+  </aside>
+  <section>
+    <div class="box" style="overflow-x:auto"><div class="tilex"><button id="mapPng" title="save the map as PNG">PNG</button><button id="mapMp4" title="the map as an MP4 of the run">MP4</button></div><canvas id="cv"></canvas><div class="readout" id="readout"></div><div class="note" id="note"></div>
+      <div class="tilex" id="cutX" style="display:none"><button id="cutPng" title="save the cut as PNG">PNG</button><button id="cutMp4" title="the cut as an MP4 of the run">MP4</button></div><canvas id="cutcv" style="display:none"></canvas></div>
+    <div class="box transport">
+      <button id="first" title="first">|◀</button><button id="prev" title="previous">◀</button>
+      <button id="play" title="play / pause">▶</button><button id="next" title="next">▶|</button>
+      <input type="range" id="slider" min="0" max="0" value="0">
+      <span class="tlab" id="tlab"></span>
+      <label>fps <input type="number" id="fps" min="1" max="60" value="10" style="width:52px"></label>
+      <label><input type="checkbox" id="loop" checked> loop</label>
+      <button id="precache" title="load every frame of the shown fields">precache</button> <span class="hint" id="precacheNote"></span>
+      <label>cache <input type="number" id="cacheMB" min="50" max="8000" step="50" style="width:70px"> MB</label>
+    </div>
+  </section>
+</main>
+<script type="module" src="js/fluid.js"></script>
+</body>
+</html>
